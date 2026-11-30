@@ -541,7 +541,7 @@ run_build_script() {
   bash "$PROJECT_ROOT/${script}" "${script_args[@]}"
 }
 
-package_artifacts() {
+package_artifacts() (
   local config="$1"
   local output_dir
   output_dir="$(config_output_directory "$config")"
@@ -553,9 +553,11 @@ package_artifacts() {
   [[ -d "$include_base" ]] || fail "Expected include directory $include_base not found"
   [[ -d "$lib_base" ]] || fail "Expected library directory $lib_base not found"
 
-  if [[ ! -f "$lib_base/librocksdb.a" && ! -f "$lib_base/rocksdb-build/librocksdb.a" ]]; then
-    fail "RocksDB static library not found in $lib_base"
+  local engine="$lib_base/librocksdb.a"
+  if [[ ! -s "$engine" ]]; then
+    engine="$lib_base/rocksdb-build/librocksdb.a"
   fi
+  [[ -s "$engine" ]] || fail "RocksDB static library not found in $lib_base"
 
   if config_is_mingw "$config"; then
     if [[ "${SKIP_MINGW_SANITIZE:-0}" != "1" ]]; then
@@ -565,9 +567,11 @@ package_artifacts() {
     fi
   fi
 
+  local archive_dir="$PROJECT_ROOT/build/archives"
+  mkdir -p "$archive_dir"
   local staging
-  staging="$(mktemp -d)"
-  trap 'rm -rf "$staging"' RETURN
+  staging="$(mktemp -d "$archive_dir/.rocksdb-package.XXXXXX")"
+  trap 'rm -rf "$staging"' EXIT
 
   mkdir -p "$staging/include" "$staging/lib"
 
@@ -585,17 +589,68 @@ package_artifacts() {
     dest="$staging/lib/${rel}"
     mkdir -p "$(dirname "$dest")"
     cp "$libfile" "$dest"
-  done < <(find "$lib_base" -maxdepth 1 -type f -name '*.a' -print0)
+  done < <(find "$lib_base" -maxdepth 1 -type f -name '*.a' ! -name librocksdb.a -print0)
 
-  mkdir -p "$PROJECT_ROOT/build/archives"
-  local archive_path="$PROJECT_ROOT/build/archives/${artifact}"
-  rm -f "$archive_path"
-  if ! (cd "$staging" && cmake -E tar cf "$archive_path" --format=zip include lib); then
+  cp "$engine" "$staging/lib/librocksdb.a"
+  local codec
+  for codec in bz2 lz4 z zstd snappy; do
+    [[ -s "$staging/lib/lib${codec}.a" ]] || fail "Missing or empty lib${codec}.a in $lib_base"
+  done
+  if [[ ! -s "$staging/include/c.h" && ! -s "$staging/include/rocksdb/c.h" &&
+        ! -s "$staging/include/rocksdb/rocksdb/c.h" ]]; then
+    fail "RocksDB C header not found in $include_base"
+  fi
+
+  case "$config" in
+    androidNative*)
+      (
+        # Kotlin/Native's Android linker predates the producer's C++ runtime.
+        # Compile that runtime and the codec archives into one ELF object.
+        source "${PROJECT_ROOT}/scripts/android-ndk.sh"
+        setup_android_ndk_toolchain "$output_dir" "${ANDROID_API_LEVEL:-21}"
+        cd "$staging/lib"
+        tools_dir="$(dirname "$CC")"
+        cpp_runtime="$("$CXX" -print-file-name=libc++_static.a)"
+        cpp_abi="$("$CXX" -print-file-name=libc++abi.a)"
+        compiler_runtime="$("$CXX" -print-libgcc-file-name)"
+        # Supply newer C++ entry points while keeping Kotlin/Native's existing
+        # definitions authoritative for symbols present in both runtimes.
+        "$tools_dir/ld.lld" -r --whole-archive "$cpp_runtime" "$cpp_abi" \
+          --no-whole-archive -o cpp-runtime-fallback.o
+        "$tools_dir/llvm-objcopy" --weaken cpp-runtime-fallback.o
+        "$tools_dir/ld.lld" -r --whole-archive \
+          librocksdb.a libbz2.a liblz4.a libz.a libzstd.a libsnappy.a \
+          --no-whole-archive cpp-runtime-fallback.o "$compiler_runtime" \
+          -o rocksdb-with-runtime.o
+        "$AR" rcs librocksdb-combined.a rocksdb-with-runtime.o
+        mv librocksdb-combined.a librocksdb.a
+        rm rocksdb-with-runtime.o cpp-runtime-fallback.o
+      )
+      ;;
+    linux*)
+      (
+        # Resolve the engine's C++ ABI and any compiler helpers using the
+        # same toolchain that built the engine.
+        compiler="$(sed -n 's/^CMAKE_CXX_COMPILER:[^=]*=//p' "$lib_base/CMakeCache.txt")"
+        archive_tool="$(sed -n 's/^CMAKE_AR:[^=]*=//p' "$lib_base/CMakeCache.txt")"
+        cd "$staging/lib"
+        cp "$("$compiler" -print-file-name=libstdc++.a)" rocksdb-cxx-runtime.a
+        cp "$("$compiler" -print-file-name=libgcc.a)" rocksdb-compiler-runtime.a
+        printf '%s\n' 'CREATE librocksdb-combined.a' 'ADDLIB librocksdb.a' \
+          'ADDLIB rocksdb-cxx-runtime.a' 'ADDLIB rocksdb-compiler-runtime.a' 'SAVE' 'END' |
+          "$archive_tool" -M
+        mv librocksdb-combined.a librocksdb.a
+        rm rocksdb-cxx-runtime.a rocksdb-compiler-runtime.a
+      )
+      ;;
+  esac
+
+  local archive_path="$archive_dir/$artifact"
+  if ! (cd "$staging" && cmake -E tar cf bundle.zip --format=zip include lib); then
     fail "Failed to create archive $archive_path"
   fi
-  trap - RETURN
-  rm -rf "$staging"
-}
+  mv -f "$staging/bundle.zip" "$archive_path"
+)
 
 build_config() {
   local config="$1"
@@ -657,4 +712,6 @@ main() {
   done
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

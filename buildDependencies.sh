@@ -109,7 +109,8 @@ fi
 
 strip_archive() {
   local archive="$1"
-  if is_mingw_build; then
+  # Stripping Android archives can leave an archive index that LLD cannot read.
+  if is_mingw_build || [[ "${OUTPUT_DIR##*/}" == android_* ]]; then
     return 0
   fi
   if [[ -n "$STRIP_BIN" && -f "$archive" ]]; then
@@ -225,8 +226,8 @@ elif [[ "$OUTPUT_DIR" == *linux_arm64* ]]; then
       export CXX=g++
     fi
   fi
-  EXTRA_CFLAGS="${EXTRA_CFLAGS:+${EXTRA_CFLAGS} }-march=armv8-a"
-  EXTRA_CXXFLAGS="${EXTRA_CXXFLAGS:+${EXTRA_CXXFLAGS} }-march=armv8-a"
+  EXTRA_CFLAGS="${EXTRA_CFLAGS:+${EXTRA_CFLAGS} }-march=armv8-a -mno-outline-atomics"
+  EXTRA_CXXFLAGS="${EXTRA_CXXFLAGS:+${EXTRA_CXXFLAGS} }-march=armv8-a -mno-outline-atomics"
 elif [[ "$OUTPUT_DIR" == *android_arm32* ]]; then
   if ! setup_android_ndk_toolchain "android_arm32"; then
     echo "❌ Failed to configure Android NDK toolchain for arm32" >&2
@@ -239,6 +240,8 @@ elif [[ "$OUTPUT_DIR" == *android_arm64* ]]; then
     exit 1
   fi
   apply_android_toolchain_flags
+  build_common::append_unique_flag EXTRA_CFLAGS "-mno-outline-atomics"
+  build_common::append_unique_flag EXTRA_CXXFLAGS "-mno-outline-atomics"
 elif [[ "$OUTPUT_DIR" == *android_x86* ]]; then
   if ! setup_android_ndk_toolchain "android_x86"; then
     echo "❌ Failed to configure Android NDK toolchain for x86" >&2

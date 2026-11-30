@@ -108,6 +108,10 @@ mkdir -p "$BUILD_DIR"
 EXTRA_FLAGS="-fPIC -g0 -ffunction-sections -fdata-sections -DANDROID -I${PROJECT_ROOT}/build/include -I${PROJECT_ROOT}/build/include/dependencies"
 EXTRA_FLAGS+=" -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD"
 EXTRA_FLAGS+=" ${ANDROID_TOOLCHAIN_EXTRA_CFLAGS}"
+if [[ "$CONFIG_ARCH" == "android_arm64" ]]; then
+  # Kotlin/Native links with an older Android compiler runtime.
+  EXTRA_FLAGS+=" -mno-outline-atomics"
+fi
 
 if [[ "$CONFIG_ARCH" == "android_arm32" || "$CONFIG_ARCH" == "android_x86" ]]; then
   EXTRA_FLAGS+=" -Wno-shorten-64-to-32"

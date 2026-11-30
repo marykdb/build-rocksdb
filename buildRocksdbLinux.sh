@@ -49,7 +49,8 @@ DEFAULT_RANLIB=""
 case "$ARCH" in
   arm64)
     BUILD_SUBDIR="linux_arm64"
-    EXTRA_C_FLAGS+=" -march=armv8-a"
+    # Keep the archive independent of a newer compiler's outlined atomic runtime.
+    EXTRA_C_FLAGS+=" -march=armv8-a -mno-outline-atomics"
     CMAKE_SYSTEM_PROCESSOR="aarch64"
     DEFAULT_CC="aarch64-linux-gnu-gcc"
     DEFAULT_CXX="aarch64-linux-gnu-g++"
