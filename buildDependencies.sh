@@ -50,9 +50,7 @@ IOS_TOOLCHAIN_SHA256="c7f28f14ef4060a93151dbe9ae5591022550be9593afdc30deb0952241
 # zlib
 DEFAULT_ZLIB_VER="1.4"
 DEFAULT_ZLIB_SHA256="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
-# Use the permanent archive for this pinned release; the top-level URL moves
-# when zlib publishes a new version. The pinned checksum still verifies it.
-DEFAULT_ZLIB_DOWNLOAD_BASE="https://zlib.net/fossils"
+DEFAULT_ZLIB_DOWNLOAD_BASE="https://github.com/madler/zlib/releases/download/v${DEFAULT_ZLIB_VER}"
 
 # bzip2
 DEFAULT_BZIP2_VER="1.0.8"
