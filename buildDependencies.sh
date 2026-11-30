@@ -48,8 +48,8 @@ IOS_TOOLCHAIN_DIR="${DOWNLOAD_DIR}/ios-toolchain"
 IOS_TOOLCHAIN_SHA256="c7f28f14ef4060a93151dbe9ae5591022550be9593afdc30deb0952241df6c03"
 
 # zlib
-DEFAULT_ZLIB_VER="1.3.2"
-DEFAULT_ZLIB_SHA256="bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
+DEFAULT_ZLIB_VER="1.4"
+DEFAULT_ZLIB_SHA256="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
 # Use the permanent archive for this pinned release; the top-level URL moves
 # when zlib publishes a new version. The pinned checksum still verifies it.
 DEFAULT_ZLIB_DOWNLOAD_BASE="https://zlib.net/fossils"
@@ -57,16 +57,16 @@ DEFAULT_ZLIB_DOWNLOAD_BASE="https://zlib.net/fossils"
 # bzip2
 DEFAULT_BZIP2_VER="1.0.8"
 DEFAULT_BZIP2_SHA256="ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
-DEFAULT_BZIP2_DOWNLOAD_BASE="http://sourceware.org/pub/bzip2"
+DEFAULT_BZIP2_DOWNLOAD_BASE="https://sourceware.org/pub/bzip2"
 
 # zstd
-DEFAULT_ZSTD_VER="1.5.7"
-DEFAULT_ZSTD_SHA256="eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
-DEFAULT_ZSTD_DOWNLOAD_BASE="https://github.com/facebook/zstd/releases/download/v${DEFAULT_ZSTD_VER}"
+DEFAULT_ZSTD_VER="1.6.0"
+DEFAULT_ZSTD_SHA256="2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8"
+DEFAULT_ZSTD_DOWNLOAD_BASE="https://github.com/meta/zstd/releases/download/v${DEFAULT_ZSTD_VER}"
 
 # snappy
-DEFAULT_SNAPPY_VER="1.2.2"
-DEFAULT_SNAPPY_SHA256="90f74bc1fbf78a6c56b3c4a082a05103b3a56bb17bca1a27e052ea11723292dc"
+DEFAULT_SNAPPY_VER="1.3.1"
+DEFAULT_SNAPPY_SHA256="893f708a0bf4b5529d555ffcee390e940e932fcf90261f682604475a76cd0247"
 DEFAULT_SNAPPY_DOWNLOAD_BASE="https://github.com/google/snappy/archive"
 
 # lz4
@@ -613,7 +613,10 @@ download_and_verify() {
   local target_path="${DOWNLOAD_DIR}/${name}-${version}.tar.gz"
   local vendor_path="${SCRIPT_DIR}/lib/${name}-${version}.tar.gz"
 
-  if [[ -f "$vendor_path" ]]; then
+  if [[ -f "$target_path" && "$(compute_sha256 "$target_path")" == "$sha256" ]]; then
+    echo "Using verified cached ${name}-${version}."
+    return
+  elif [[ -f "$vendor_path" ]]; then
     echo "Using vendored ${name}-${version} from ${vendor_path}";
     cp "$vendor_path" "$target_path"
   else
@@ -1097,50 +1100,24 @@ build_lz4() {
 # ---------------------------------------------------------
 # Main Execution Flow
 # ---------------------------------------------------------
-# Build bzip2
-if [ -f "${OUTPUT_DIR}/libbz2.a" ]; then
-  echo "libbz2.a already exists in ${OUTPUT_DIR}, skipping bzip2 build."
-else
-  # Download, verify, and build bzip2
-  download_and_verify "bzip2" "$BZIP2_VER" "$BZIP2_DOWNLOAD_BASE" "$BZIP2_SHA256"
-  build_bzip2
-fi
+ensure_codec() {
+  local name="$1" version="$2" url="$3" sha256="$4" library="$5" builder="$6"
+  local marker="${OUTPUT_DIR}/.${library}.source"
+  local source="${version} ${sha256}"
+  if [[ -s "${OUTPUT_DIR}/${library}" && -f "$marker" && "$(<"$marker")" == "$source" ]]; then
+    echo "${library} already built from ${name}-${version}."
+    return
+  fi
+  download_and_verify "$name" "$version" "$url" "$sha256"
+  "$builder"
+  printf '%s\n' "$source" > "$marker"
+}
 
-# Build zlib
-if [ -f "${OUTPUT_DIR}/libz.a" ]; then
-  echo "libz.a already exists in ${OUTPUT_DIR}, skipping zlib build."
-else
-  # Download, verify, and build zlib
-  download_and_verify "zlib" "$ZLIB_VER" "$ZLIB_DOWNLOAD_BASE" "$ZLIB_SHA256"
-  build_zlib
-fi
-
-# Build zstd
-if [ -f "${OUTPUT_DIR}/libzstd.a" ]; then
-  echo "libzstd.a already exists in ${OUTPUT_DIR}, skipping zstd build."
-else
-  # Download, verify, and build zstd
-  download_and_verify "zstd" "$ZSTD_VER" "$ZSTD_DOWNLOAD_BASE" "$ZSTD_SHA256"
-  build_zstd
-fi
-
-# Build snappy
-if [ -f "${OUTPUT_DIR}/libsnappy.a" ]; then
-  echo "libsnappy.a already exists in ${OUTPUT_DIR}, skipping snappy build."
-else
-  # Download, verify, and build snappy
-  download_and_verify "snappy" "$SNAPPY_VER" "$SNAPPY_DOWNLOAD_BASE" "$SNAPPY_SHA256"
-  build_snappy
-fi
-
-# Build LZ4
-if [ -f "${OUTPUT_DIR}/liblz4.a" ]; then
-  echo "liblz4.a already exists in ${OUTPUT_DIR}, skipping LZ4 build."
-else
-  # Download, verify, and build LZ4
-  download_and_verify "lz4" "$LZ4_VER" "$LZ4_DOWNLOAD_BASE" "$LZ4_SHA256"
-  build_lz4
-fi
+ensure_codec bzip2 "$BZIP2_VER" "$BZIP2_DOWNLOAD_BASE" "$BZIP2_SHA256" libbz2.a build_bzip2
+ensure_codec zlib "$ZLIB_VER" "$ZLIB_DOWNLOAD_BASE" "$ZLIB_SHA256" libz.a build_zlib
+ensure_codec zstd "$ZSTD_VER" "$ZSTD_DOWNLOAD_BASE" "$ZSTD_SHA256" libzstd.a build_zstd
+ensure_codec snappy "$SNAPPY_VER" "$SNAPPY_DOWNLOAD_BASE" "$SNAPPY_SHA256" libsnappy.a build_snappy
+ensure_codec lz4 "$LZ4_VER" "$LZ4_DOWNLOAD_BASE" "$LZ4_SHA256" liblz4.a build_lz4
 
 if is_mingw_build; then
   # shellcheck source=./scripts/build-rocksdb-mingw-sanitize.sh
