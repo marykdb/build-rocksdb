@@ -1077,21 +1077,27 @@ build_lz4() {
   echo "Building LZ4 version ${LZ4_VER}..."
   rm -rf "${src_dir}"
   tar xzf "${tarball}" -C "${DOWNLOAD_DIR}" --no-same-owner --no-same-permissions > /dev/null
-  pushd "${src_dir}/lib" > /dev/null
-  make CC="${CC:-cc}" clean > /dev/null
-
-  TARGET_OS=null
+  local archive="${src_dir}/lib/liblz4.a"
   if [[ "$OUTPUT_DIR" == *mingw_* ]]; then
-    # Because we use linux cross compiler, we need to set it to linux
-    TARGET_OS="Linux"
+    # LZ4's Makefile source discovery loses its wildcard quoting with Windows make.
+    local build_dir="${src_dir}/build-mingw"
+    cmake -S "${src_dir}/build/cmake" -B "$build_dir" -G Ninja \
+      -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+      -DCMAKE_C_COMPILER="${CC:-cc}" \
+      -DCMAKE_AR="$(build_common::to_tool_path "$(command -v "${AR:-ar}")")" \
+      -DCMAKE_RANLIB="$(build_common::to_tool_path "$(command -v "${RANLIB:-ranlib}")")" \
+      -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_C_FLAGS_MINSIZEREL="${EXTRA_CFLAGS} ${OPT_CFLAGS}" \
+      -DLZ4_BUNDLED_MODE=ON -DLZ4_STATIC_MULTITHREAD=OFF
+    cmake --build "$build_dir" --target lz4_static
+    archive="${build_dir}/liblz4.a"
+  else
+    make -C "${src_dir}/lib" CC="${CC:-cc}" clean > /dev/null
+    make -C "${src_dir}/lib" CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+      TARGET_OS=null CFLAGS="${EXTRA_CFLAGS} ${OPT_CFLAGS}" LDFLAGS="${EXTRA_LDFLAGS}" liblz4.a > /dev/null
   fi
-
-  make CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
-    TARGET_OS=$TARGET_OS CFLAGS="${EXTRA_CFLAGS} ${OPT_CFLAGS}" LDFLAGS="${EXTRA_LDFLAGS}" liblz4.a > /dev/null
-  cp "lz4.h" "lz4hc.h" "${DEPENDENCY_INCLUDE_DIR}/"
-  cp "liblz4.a" "${OUTPUT_DIR}/"
+  cp "${src_dir}/lib/lz4.h" "${src_dir}/lib/lz4hc.h" "${DEPENDENCY_INCLUDE_DIR}/"
+  cp "$archive" "${OUTPUT_DIR}/liblz4.a"
   strip_archive "${OUTPUT_DIR}/liblz4.a"
-  popd > /dev/null
   echo "✅ Finished building liblz4.a into ${OUTPUT_DIR}!"
 }
 
