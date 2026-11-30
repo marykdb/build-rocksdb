@@ -618,13 +618,20 @@ package_artifacts() (
         "$tools_dir/ld.lld" -r --whole-archive "$cpp_runtime" "$cpp_abi" \
           --no-whole-archive -o cpp-runtime-fallback.o
         "$tools_dir/llvm-objcopy" --weaken cpp-runtime-fallback.o
+        if [[ "$config" == androidNativeArm32 ]]; then
+          # Kotlin/Native also links libgcc on ARM32. Its archive members can
+          # define several helpers already supplied by NDK compiler-rt.
+          cp "$compiler_runtime" compiler-runtime-fallback.a
+          "$tools_dir/llvm-objcopy" --weaken compiler-runtime-fallback.a
+          compiler_runtime="compiler-runtime-fallback.a"
+        fi
         "$tools_dir/ld.lld" -r --whole-archive \
           librocksdb.a libbz2.a liblz4.a libz.a libzstd.a libsnappy.a \
           --no-whole-archive cpp-runtime-fallback.o "$compiler_runtime" \
           -o rocksdb-with-runtime.o
         "$AR" rcs librocksdb-combined.a rocksdb-with-runtime.o
         mv librocksdb-combined.a librocksdb.a
-        rm rocksdb-with-runtime.o cpp-runtime-fallback.o
+        rm -f rocksdb-with-runtime.o cpp-runtime-fallback.o compiler-runtime-fallback.a
       )
       ;;
     linux*)
