@@ -619,9 +619,23 @@ download_and_verify() {
     cp "$vendor_path" "$target_path"
   else
     echo "Downloading ${name}-${version}..."
-    if ! curl --silent --fail --location -o "${target_path}" "${url_base}/${tarball}"; then
-      echo "Error downloading ${name}-${version}!" >&2
-      exit 1
+    local url="${url_base}/${tarball}"
+    if ! curl --silent --show-error --fail --location -o "$target_path" "$url"; then
+      case "$url_base" in
+        https://github.com/*/releases/download/*)
+          # Release assets redirect to expiring URLs. Request a fresh redirect after failure.
+          echo "Retrying ${name}-${version} with a fresh GitHub release URL..."
+          if ! curl --silent --show-error --fail --location --retry 2 -o "$target_path" \
+              "${url}?build-download=$(date +%s)-${RANDOM}"; then
+            echo "Error downloading ${name}-${version}!" >&2
+            exit 1
+          fi
+          ;;
+        *)
+          echo "Error downloading ${name}-${version}!" >&2
+          exit 1
+          ;;
+      esac
     fi
   fi
 
