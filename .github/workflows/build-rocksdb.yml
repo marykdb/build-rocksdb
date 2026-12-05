@@ -30,8 +30,9 @@ jobs:
       - name: Check C API symbols and Maryk compatibility
         run: |
           python3 rocksdb/tools/c_api_gen/check_api_completeness.py
-          git -C rocksdb fetch --no-tags --no-recurse-submodules origin a0a9a3e637ada76e3ada6deba79f6fbc56956f08
+          git -C rocksdb fetch --no-tags --no-recurse-submodules origin a0a9a3e637ada76e3ada6deba79f6fbc56956f08 a6c7934aba55b21283e0ec11663eb19102e7d563
           python3 rocksdb/tools/c_api_gen/check_api_compatibility.py --ref a0a9a3e637ada76e3ada6deba79f6fbc56956f08
+          python3 rocksdb/tools/c_api_gen/check_api_compatibility.py --ref a6c7934aba55b21283e0ec11663eb19102e7d563
       - name: Build C API tests with assertions enabled
         run: |
           cmake -S rocksdb -B build/c-api-tests \
