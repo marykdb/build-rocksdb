@@ -6,6 +6,14 @@ BUILD_COMMON_VALIDATED_MINGW_ROOTS=""
 BUILD_COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_COMMON_MINGW_SANITIZER_LOADED=0
 
+build_common::require_mingw_bash() {
+  if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+    return 0
+  fi
+  echo "MinGW builds and archive checks require Bash 4.4 or newer. Put a newer Bash on PATH and retry." >&2
+  return 1
+}
+
 build_common::load_mingw_sanitizer() {
   if (( BUILD_COMMON_MINGW_SANITIZER_LOADED )); then
     return 0
@@ -15,9 +23,44 @@ build_common::load_mingw_sanitizer() {
     echo "❌ Missing MinGW sanitizer helpers at ${sanitizer_script}" >&2
     return 1
   fi
+  build_common::require_mingw_bash || return 1
   # shellcheck source=./scripts/build-rocksdb-mingw-sanitize.sh
-  source "$sanitizer_script"
+  source "$sanitizer_script" || return 1
   BUILD_COMMON_MINGW_SANITIZER_LOADED=1
+}
+
+build_common::setup_linux_toolchain() {
+  local arch="$1"
+  local host_arch="${2:-$(uname -m)}"
+  local prefix
+  case "$arch" in
+    x86_64) prefix=x86_64-linux-gnu- ;;
+    arm64) prefix=aarch64-linux-gnu- ;;
+    *) echo "Unsupported Linux target architecture: $arch" >&2; return 1 ;;
+  esac
+  case "$arch:$host_arch" in
+    x86_64:x86_64|x86_64:amd64|arm64:aarch64|arm64:arm64) prefix="" ;;
+  esac
+
+  local -a tools=("${CC:-${prefix}gcc}" "${CXX:-${prefix}g++}" "${AR:-${prefix}ar}" "${RANLIB:-${prefix}ranlib}")
+  local index tool resolved triple
+  for index in "${!tools[@]}"; do
+    tool="${tools[$index]}"
+    if ! resolved="$(command -v "$tool")"; then
+      echo "Missing Linux ${arch} tool: ${tool}. Install the target toolchain or set CC, CXX, AR and RANLIB." >&2
+      return 1
+    fi
+    tools[$index]="$resolved"
+  done
+  for tool in "${tools[0]}" "${tools[1]}"; do
+    triple="$("$tool" -dumpmachine)" || return 1
+    case "$arch:$triple" in
+      x86_64:x86_64-*linux*|x86_64:amd64-*linux*|arm64:aarch64-*linux*|arm64:arm64-*linux*) ;;
+      *) echo "Linux ${arch} compiler required, but ${tool} targets ${triple}." >&2; return 1 ;;
+    esac
+  done
+
+  export CC="${tools[0]}" CXX="${tools[1]}" AR="${tools[2]}" RANLIB="${tools[3]}"
 }
 
 build_common::coff_replace_section_name() {
@@ -878,7 +921,7 @@ build_common::check_existing_artifacts() {
   local build_dir="$1"
   local marker="${build_dir}/.rocksdb-build-input"
   local current
-  current="$(build_common::build_input_fingerprint)"
+  current="$(build_common::build_input_fingerprint "$build_dir")"
   if [[ -f "${build_dir}/librocksdb.a" && -f "$marker" && "$(<"$marker")" == "$current" ]]; then
     echo "** BUILD SKIPPED: ${build_dir}/librocksdb.a already exists **"
     return 0
@@ -891,6 +934,8 @@ build_common::check_existing_artifacts() {
 }
 
 build_common::build_input_fingerprint() {
+  local build_dir="$1"
+  local codec_marker
   {
     git -C "$BUILD_COMMON_DIR" rev-parse HEAD 2>/dev/null || true
     git -C "$BUILD_COMMON_DIR" diff --binary -- . ':!build/**' 2>/dev/null || true
@@ -901,6 +946,11 @@ build_common::build_input_fingerprint() {
     git -C "$BUILD_COMMON_DIR/rocksdb" diff --cached --binary 2>/dev/null || true
     build_common::hash_untracked_build_inputs "$BUILD_COMMON_DIR/rocksdb"
     printf '%s\n' "CC=${CC:-}" "CXX=${CXX:-}" "CFLAGS=${CFLAGS:-}" "CXXFLAGS=${CXXFLAGS:-}" "LDFLAGS=${LDFLAGS:-}"
+    for codec_marker in "${build_dir}"/.lib*.source; do
+      if [[ -f "$codec_marker" ]]; then
+        shasum -a 256 -- "$codec_marker"
+      fi
+    done
   } | shasum -a 256 | awk '{print $1}'
 }
 
@@ -920,7 +970,7 @@ build_common::hash_untracked_build_inputs() {
 }
 
 build_common::write_build_input_marker() {
-  printf '%s\n' "$(build_common::build_input_fingerprint)" > "$1/.rocksdb-build-input"
+  printf '%s\n' "$(build_common::build_input_fingerprint "$1")" > "$1/.rocksdb-build-input"
 }
 
 build_common::default_parallel_jobs() {
@@ -991,7 +1041,7 @@ build_common::cmake_configure() {
 
   local source_dir="${repo_root}/rocksdb"
   local dependency_include_root="${repo_root}/build/include"
-  local dependency_headers_dir="${dependency_include_root}/dependencies"
+  local dependency_headers_dir="${build_dir}/include"
   local dependency_lib_dir="$build_dir"
   local snappy_prefix="${build_dir}/deps/snappy"
   local snappy_cmake_dir="${snappy_prefix}/lib/cmake/Snappy"

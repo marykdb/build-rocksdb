@@ -47,3 +47,5 @@ Verification follows the path from the engine source to the application.
 
 Use the [build and release workflow](../.github/workflows/build-rocksdb.yml) for
 the published target matrix and the checks required by each release job.
+To reproduce the Android toolchain selection locally, install the workflow's NDK
+revision with SDK Manager and set `ANDROID_NDK_REVISION` to that revision.

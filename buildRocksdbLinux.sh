@@ -33,18 +33,10 @@ if [[ "$HOST_OS" != "Linux" ]]; then
   exit 1
 fi
 BUILD_SUBDIR=""
-CC_BIN="${CC:-}"
-CXX_BIN="${CXX:-}"
-AR_BIN="${AR:-}"
-RANLIB_BIN="${RANLIB:-}"
 # Enable the codecs built and shipped by buildDependencies.sh. CMake's codec
 # options default OFF, so library presence alone does not enable engine support.
-EXTRA_C_FLAGS="-fPIC -I${REPO_ROOT}/build/include -I${REPO_ROOT}/build/include/dependencies -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD"
+EXTRA_C_FLAGS="-fPIC -I${REPO_ROOT}/build/include -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD"
 CMAKE_SYSTEM_PROCESSOR=""
-DEFAULT_CC=""
-DEFAULT_CXX=""
-DEFAULT_AR=""
-DEFAULT_RANLIB=""
 
 case "$ARCH" in
   arm64)
@@ -52,56 +44,22 @@ case "$ARCH" in
     # Keep the archive independent of a newer compiler's outlined atomic runtime.
     EXTRA_C_FLAGS+=" -march=armv8-a -mno-outline-atomics"
     CMAKE_SYSTEM_PROCESSOR="aarch64"
-    DEFAULT_CC="aarch64-linux-gnu-gcc"
-    DEFAULT_CXX="aarch64-linux-gnu-g++"
-    DEFAULT_AR="aarch64-linux-gnu-ar"
-    DEFAULT_RANLIB="aarch64-linux-gnu-ranlib"
     ;;
   x86_64)
     BUILD_SUBDIR="linux_x86_64"
     EXTRA_C_FLAGS+=" -m64"
     CMAKE_SYSTEM_PROCESSOR="x86_64"
-    DEFAULT_CC="gcc"
-    DEFAULT_CXX="g++"
-    DEFAULT_AR="ar"
-    DEFAULT_RANLIB="ranlib"
     ;;
   *)
     echo "Unsupported architecture: $ARCH" >&2
     exit 1
     ;;
- esac
+esac
 
-resolve_tool() {
-  local current="$1"
-  local fallback="$2"
-  if [[ -n "$current" ]]; then
-    echo "$current"
-    return
-  fi
-  if [[ -n "$fallback" ]]; then
-    command -v "$fallback" 2>/dev/null || true
-  else
-    echo ""
-  fi
-}
-
-CC_BIN="$(resolve_tool "$CC_BIN" "$DEFAULT_CC")"
-CXX_BIN="$(resolve_tool "$CXX_BIN" "$DEFAULT_CXX")"
-AR_BIN="$(resolve_tool "$AR_BIN" "$DEFAULT_AR")"
-RANLIB_BIN="$(resolve_tool "$RANLIB_BIN" "$DEFAULT_RANLIB")"
-
-if [[ -z "$CC_BIN" || -z "$CXX_BIN" ]]; then
-  echo "Missing cross-compilation toolchain for linux_${ARCH}." >&2
-  exit 1
-fi
-
-if [[ -z "$AR_BIN" || -z "$RANLIB_BIN" ]]; then
-  echo "Missing archiver toolchain for linux_${ARCH}." >&2
-  exit 1
-fi
+build_common::setup_linux_toolchain "$ARCH"
 
 BUILD_DIR="${REPO_ROOT}/build/lib/${BUILD_SUBDIR}"
+EXTRA_C_FLAGS+=" -I${BUILD_DIR}/include"
 
 if build_common::check_existing_artifacts "$BUILD_DIR"; then
   exit 0
@@ -122,10 +80,10 @@ if [[ -n "$CMAKE_SYSTEM_PROCESSOR" ]]; then
 fi
 
 cmake_args+=(
-  -DCMAKE_C_COMPILER="${CC_BIN}"
-  -DCMAKE_CXX_COMPILER="${CXX_BIN}"
-  -DCMAKE_AR="${AR_BIN}"
-  -DCMAKE_RANLIB="${RANLIB_BIN}"
+  -DCMAKE_C_COMPILER="${CC}"
+  -DCMAKE_CXX_COMPILER="${CXX}"
+  -DCMAKE_AR="${AR}"
+  -DCMAKE_RANLIB="${RANLIB}"
 )
 
 EXTRA_CXX_FLAGS="$EXTRA_C_FLAGS"

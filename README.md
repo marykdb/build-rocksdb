@@ -37,6 +37,8 @@ tools. For example, build the macOS ARM64 bundle with the following command.
 ```
 
 Running `./build.sh` without a target selects the defaults for your host.
+On Linux, this builds the host architecture. For a Linux cross-build, select
+the target explicitly and install its compiler and archive tools first.
 The build script compiles the codec dependencies, runs the platform build and
 writes the bundle to `build/archives/`. The release workflow shows the build
 commands and checks used for each published target. See the

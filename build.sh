@@ -166,7 +166,7 @@ register_config \
   build_script buildRocksdbLinux.sh \
   build_args "--arch=x86_64" \
   artifact "rocksdb-linux-x86_64.zip" \
-  extra_cflags "-m64" \
+  extra_cflags "-m64"
 
 register_config \
   linuxArm64 \
@@ -175,8 +175,7 @@ register_config \
   build_script buildRocksdbLinux.sh \
   build_args "--arch=arm64" \
   artifact "rocksdb-linux-arm64.zip" \
-  extra_cflags "-march=armv8-a" \
-  auto_requires_host_arch arm
+  extra_cflags "-march=armv8-a"
 
 register_config \
   mingwX64 \
@@ -336,7 +335,12 @@ register_config \
 
 default_configs_for_host() {
   case "$1" in
-    LINUX) echo "linuxX64 linuxArm64 mingwX64 mingwArm64" ;;
+    LINUX)
+      case "$HOST_ARCH" in
+        x86_64|amd64) echo "linuxX64" ;;
+        aarch64|arm64) echo "linuxArm64" ;;
+      esac
+      ;;
     MAC) echo "macosX64 macosArm64 iosArm64 iosSimulatorArm64 watchosArm64 watchosDeviceArm64 watchosSimulatorArm64 tvosArm64 tvosSimulatorArm64" ;;
     WINDOWS) echo "mingwX64 mingwArm64" ;;
     *) echo "" ;;
@@ -394,15 +398,19 @@ list_configs() {
   done
 }
 
-is_host_arm_arch() {
-  [[ "$HOST_ARCH" == *"arm"* || "$HOST_ARCH" == *"aarch64"* ]]
-}
-
 ensure_valid_config() {
   local config="$1"
   if ! config_exists "$config"; then
     fail "Unknown configuration: $config"
   fi
+  if [[ "$(config_supports_host "$config" "$HOST_PLATFORM")" != "true" ]]; then
+    fail "Skipping $config because it requires host $(config_host "$config")"
+  fi
+  case "$config" in
+    linuxX64) (build_common::setup_linux_toolchain x86_64 "$HOST_ARCH") ;;
+    linuxArm64) (build_common::setup_linux_toolchain arm64 "$HOST_ARCH") ;;
+    mingw*) build_common::require_mingw_bash ;;
+  esac
 }
 
 config_host() {
@@ -664,10 +672,6 @@ build_config() {
   echo "=============================="
   echo "Building configuration: $config"
   echo "=============================="
-
-  if [[ "$(config_supports_host "$config" "$HOST_PLATFORM")" != "true" ]]; then
-    fail "Skipping $config because it requires host $(config_host "$config")"
-  fi
 
   build_dependencies "$config"
   run_build_script "$config"

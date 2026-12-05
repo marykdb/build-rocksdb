@@ -12,8 +12,9 @@ usage() {
 Usage: $0 --arch=<arm32|arm64|x86|x64> [--api-level <level>]
 
 Builds the RocksDB static library for the requested Android architecture.
-The script expects the Android NDK to be discoverable via ANDROID_NDK_ROOT,
-ANDROID_NDK_HOME, the Android SDK, or the Kotlin/Native toolchain cache.
+Set ANDROID_NDK_REVISION to select an exact installed SDK revision, or
+ANDROID_NDK_VERSION to select a release archive. Otherwise the script checks
+ANDROID_NDK_ROOT, ANDROID_NDK_HOME and the Android SDK before downloading an NDK.
 USAGE
 }
 
@@ -105,7 +106,7 @@ fi
 
 mkdir -p "$BUILD_DIR"
 
-EXTRA_FLAGS="-fPIC -g0 -ffunction-sections -fdata-sections -DANDROID -I${PROJECT_ROOT}/build/include -I${PROJECT_ROOT}/build/include/dependencies"
+EXTRA_FLAGS="-fPIC -g0 -ffunction-sections -fdata-sections -DANDROID -I${PROJECT_ROOT}/build/include -I${BUILD_DIR}/include"
 EXTRA_FLAGS+=" -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD"
 EXTRA_FLAGS+=" ${ANDROID_TOOLCHAIN_EXTRA_CFLAGS}"
 if [[ "$CONFIG_ARCH" == "android_arm64" ]]; then

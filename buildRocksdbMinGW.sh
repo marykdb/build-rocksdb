@@ -7,8 +7,6 @@ REPO_ROOT="$SCRIPT_DIR"
 
 # shellcheck source=./build-rocksdb-common.sh
 source "${REPO_ROOT}/build-rocksdb-common.sh"
-# shellcheck source=./scripts/build-rocksdb-mingw-sanitize.sh
-source "${REPO_ROOT}/scripts/build-rocksdb-mingw-sanitize.sh"
 
 ARCH=""
 for arg in "$@"; do
@@ -27,6 +25,7 @@ if [ -z "${ARCH}" ]; then
   echo "Usage: $0 --arch=x86_64|arm64"
   exit 1
 fi
+build_common::require_mingw_bash
 
 WINDOWS_MIN_VERSION_C_FLAGS="-U_WIN32_WINNT -DWINVER=0x0A00 -D_WIN32_WINNT=0x0A00 -pthread -include stdint.h"
 WINDOWS_MIN_VERSION_CXX_FLAGS="${WINDOWS_MIN_VERSION_C_FLAGS} -include system_error"
@@ -212,7 +211,7 @@ fi
 # Match Apple/Android codec enablement while retaining the selected MinGW ABI,
 # sysroot and Windows-version flags. The dependency headers are target headers.
 CODEC_INCLUDE_ROOT="$(build_common::to_tool_path "${REPO_ROOT}/build/include")"
-CODEC_DEPENDENCY_INCLUDE_ROOT="$(build_common::to_tool_path "${REPO_ROOT}/build/include/dependencies")"
+CODEC_DEPENDENCY_INCLUDE_ROOT="$(build_common::to_tool_path "${REPO_ROOT}/${BUILD_DIR}/include")"
 CODEC_FLAGS="-I\"${CODEC_INCLUDE_ROOT}\" -I\"${CODEC_DEPENDENCY_INCLUDE_ROOT}\" -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD"
 EXTRA_C_FLAGS+=" ${CODEC_FLAGS}"
 EXTRA_CXX_FLAGS+=" ${CODEC_FLAGS}"

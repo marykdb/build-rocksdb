@@ -37,8 +37,6 @@ source "${SCRIPT_DIR}/scripts/android-ndk.sh"
 # ---------------------------------------------------------
 BUILD_ROOT="${SCRIPT_DIR}/build"
 DOWNLOAD_DIR="${BUILD_ROOT}/dependencies"
-INCLUDE_OUTPUT_DIR="${BUILD_ROOT}/include"
-DEPENDENCY_INCLUDE_DIR="${INCLUDE_OUTPUT_DIR}/dependencies"
 TOOLCHAIN_FILE=null
 
 # iOS Toolchain
@@ -180,6 +178,7 @@ OUTPUT_DIR="${OUTPUT_DIR:-$DEFAULT_OUTPUT_DIR}"
 
 mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
+DEPENDENCY_INCLUDE_DIR="${OUTPUT_DIR}/include"
 
 # watchOS arm64_32 keeps 32-bit pointers, which triggers abundant
 # -Wshorten-64-to-32 diagnostics when warnings are treated as errors. Suppress
@@ -203,27 +202,11 @@ mkdir -p "$DEPENDENCY_INCLUDE_DIR"
 # ---------------------------------------------------------
 set +u
 if [[ "$OUTPUT_DIR" == *linux_x86_64* ]]; then
-  # Linux x86_64: rely on system toolchain or user-provided CC/CXX
-  if [[ -z "${CC:-}" ]]; then export CC=gcc; fi
-  if [[ -z "${CXX:-}" ]]; then export CXX=g++; fi
+  build_common::setup_linux_toolchain x86_64
   EXTRA_CFLAGS="${EXTRA_CFLAGS:+${EXTRA_CFLAGS} }-m64"
   EXTRA_CXXFLAGS="${EXTRA_CXXFLAGS:+${EXTRA_CXXFLAGS} }-m64"
 elif [[ "$OUTPUT_DIR" == *linux_arm64* ]]; then
-  # Linux ARM64: prefer aarch64 cross-compiler if present; otherwise fall back
-  if [[ -z "${CC:-}" ]]; then
-    if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
-      export CC=aarch64-linux-gnu-gcc
-    else
-      export CC=gcc
-    fi
-  fi
-  if [[ -z "${CXX:-}" ]]; then
-    if command -v aarch64-linux-gnu-g++ >/dev/null 2>&1; then
-      export CXX=aarch64-linux-gnu-g++
-    else
-      export CXX=g++
-    fi
-  fi
+  build_common::setup_linux_toolchain arm64
   EXTRA_CFLAGS="${EXTRA_CFLAGS:+${EXTRA_CFLAGS} }-march=armv8-a -mno-outline-atomics"
   EXTRA_CXXFLAGS="${EXTRA_CXXFLAGS:+${EXTRA_CXXFLAGS} }-march=armv8-a -mno-outline-atomics"
 elif [[ "$OUTPUT_DIR" == *android_arm32* ]]; then
@@ -261,6 +244,7 @@ elif [[ "$OUTPUT_DIR" == *macos_arm64* ]]; then
   export CXX="clang++"
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
 elif [[ "$OUTPUT_DIR" == *mingw_x86_64* ]]; then
+  build_common::require_mingw_bash
   TOOLCHAIN_TRIPLE="x86_64-w64-mingw32"
   if command -v "${TOOLCHAIN_TRIPLE}-clang" >/dev/null 2>&1; then
     export CC="${TOOLCHAIN_TRIPLE}-clang"
@@ -368,6 +352,7 @@ elif [[ "$OUTPUT_DIR" == *mingw_x86_64* ]]; then
     build_common::append_unique_flag EXTRA_CMAKEFLAGS "$(build_common::shell_escape "-DCMAKE_RC_COMPILER=${RC}")"
   fi
 elif [[ "$OUTPUT_DIR" == *mingw_arm64* ]]; then
+  build_common::require_mingw_bash
   TOOLCHAIN_TRIPLE="aarch64-w64-mingw32"
   if command -v "${TOOLCHAIN_TRIPLE}-clang" >/dev/null 2>&1; then
     export CC="${TOOLCHAIN_TRIPLE}-clang"
@@ -1041,10 +1026,7 @@ build_snappy() {
     DESTDIR= cmake --install . > /dev/null
   fi
 
-  # Copy headers into shared include
-  if [[ -d "${install_prefix}/include" ]]; then
-    cp -f "${install_prefix}/include/"*.h "${DEPENDENCY_INCLUDE_DIR}/" 2>/dev/null || true
-  fi
+  cp -f "${install_prefix}/include/"*.h "${DEPENDENCY_INCLUDE_DIR}/"
 
   # Copy built static lib into output
   if [[ -f "${install_prefix}/lib/libsnappy.a" ]]; then
@@ -1118,28 +1100,73 @@ build_lz4() {
 # ---------------------------------------------------------
 # Main Execution Flow
 # ---------------------------------------------------------
+codec_build_context() {
+  local recipe setting tool
+  for recipe in buildDependencies.sh build-rocksdb-common.sh; do
+    printf '%s=%s\n' "$recipe" "$(compute_sha256 "${SCRIPT_DIR}/${recipe}")"
+  done
+  for setting in CC CXX AR RANLIB RC STRIP STRIP_BIN CROSS_PREFIX \
+      CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OPT_CFLAGS EXTRA_CFLAGS EXTRA_CXXFLAGS EXTRA_LDFLAGS \
+      EXTRA_CMAKEFLAGS PLATFORM_CMAKE_FLAGS TOOLCHAIN_FILE SDKROOT MACOSX_DEPLOYMENT_TARGET \
+      ANDROID_NDK_ROOT ANDROID_API_LEVEL MINGW_TRIPLE MINGW_SYSROOT MINGW_FALLBACK_SYSROOT \
+      MINGW_INCLUDE_DIRECTORIES BZIP2_GCC_BIN_DIR; do
+    printf '%s=%s\n' "$setting" "${!setting-}"
+  done
+  if [[ -f "$TOOLCHAIN_FILE" ]]; then
+    printf 'toolchain-file-sha256=%s\n' "$(compute_sha256 "$TOOLCHAIN_FILE")"
+  fi
+  for tool in "${CC:-cc}" "${CXX:-c++}" "${AR:-ar}" "${RANLIB:-ranlib}" cmake; do
+    printf 'tool=%s\n' "$(command -v "$tool" || true)"
+    "$tool" --version 2>/dev/null || true
+  done
+}
+
+codec_outputs_present() {
+  local output
+  for output in "$@"; do
+    [[ -f "$output" && -s "$output" ]] || return 1
+  done
+}
+
 ensure_codec() {
   local name="$1" version="$2" url="$3" sha256="$4" library="$5" builder="$6"
+  shift 6
+  local -a outputs=("${OUTPUT_DIR}/${library}" "$@")
   local marker="${OUTPUT_DIR}/.${library}.source"
-  local source="${version} ${sha256}"
-  if [[ -s "${OUTPUT_DIR}/${library}" && -f "$marker" && "$(<"$marker")" == "$source" ]]; then
+  local source="${version} ${sha256}"$'\n'"${CODEC_BUILD_CONTEXT}"
+  if [[ -f "$marker" && "$(<"$marker")" == "$source" ]] && codec_outputs_present "${outputs[@]}"; then
     echo "${library} already built from ${name}-${version}."
     return
   fi
   download_and_verify "$name" "$version" "$url" "$sha256"
+  rm -f -- "$marker" "${outputs[@]}"
   "$builder"
+  if ! codec_outputs_present "${outputs[@]}"; then
+    echo "Incomplete outputs after building ${name}-${version} in ${OUTPUT_DIR}." >&2
+    return 1
+  fi
   printf '%s\n' "$source" > "$marker"
 }
 
-ensure_codec bzip2 "$BZIP2_VER" "$BZIP2_DOWNLOAD_BASE" "$BZIP2_SHA256" libbz2.a build_bzip2
-ensure_codec zlib "$ZLIB_VER" "$ZLIB_DOWNLOAD_BASE" "$ZLIB_SHA256" libz.a build_zlib
-ensure_codec zstd "$ZSTD_VER" "$ZSTD_DOWNLOAD_BASE" "$ZSTD_SHA256" libzstd.a build_zstd
-ensure_codec snappy "$SNAPPY_VER" "$SNAPPY_DOWNLOAD_BASE" "$SNAPPY_SHA256" libsnappy.a build_snappy
-ensure_codec lz4 "$LZ4_VER" "$LZ4_DOWNLOAD_BASE" "$LZ4_SHA256" liblz4.a build_lz4
+if is_mingw_build; then
+  build_common::require_mingw_bash
+fi
+CODEC_BUILD_CONTEXT="$(codec_build_context)"
+
+ensure_codec bzip2 "$BZIP2_VER" "$BZIP2_DOWNLOAD_BASE" "$BZIP2_SHA256" libbz2.a build_bzip2 \
+  "${DEPENDENCY_INCLUDE_DIR}/bzlib.h"
+ensure_codec zlib "$ZLIB_VER" "$ZLIB_DOWNLOAD_BASE" "$ZLIB_SHA256" libz.a build_zlib \
+  "${DEPENDENCY_INCLUDE_DIR}/"{zlib,zconf}.h
+ensure_codec zstd "$ZSTD_VER" "$ZSTD_DOWNLOAD_BASE" "$ZSTD_SHA256" libzstd.a build_zstd \
+  "${DEPENDENCY_INCLUDE_DIR}/"{zstd,zdict,zstd_errors}.h
+ensure_codec snappy "$SNAPPY_VER" "$SNAPPY_DOWNLOAD_BASE" "$SNAPPY_SHA256" libsnappy.a build_snappy \
+  "${DEPENDENCY_INCLUDE_DIR}/"{snappy,snappy-c,snappy-sinksource,snappy-stubs-public}.h \
+  "${OUTPUT_DIR}/deps/snappy/lib/libsnappy.a" \
+  "${OUTPUT_DIR}/deps/snappy/lib/cmake/Snappy/"Snappy{Config,ConfigVersion,Targets,Targets-release}.cmake
+ensure_codec lz4 "$LZ4_VER" "$LZ4_DOWNLOAD_BASE" "$LZ4_SHA256" liblz4.a build_lz4 \
+  "${DEPENDENCY_INCLUDE_DIR}/"{lz4,lz4hc}.h
 
 if is_mingw_build; then
-  # shellcheck source=./scripts/build-rocksdb-mingw-sanitize.sh
-  source "${SCRIPT_DIR}/scripts/build-rocksdb-mingw-sanitize.sh"
   if [[ "${SKIP_MINGW_SANITIZE:-0}" == "1" ]]; then
     echo "⚠️  Skipping MinGW archive sanitization because SKIP_MINGW_SANITIZE=${SKIP_MINGW_SANITIZE}"
   else

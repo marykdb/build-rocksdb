@@ -63,6 +63,9 @@ fi
 if [[ ! -f "./build.sh" ]]; then
   fail "Run this from the repository root where ./build.sh exists."
 fi
+# shellcheck source=./build-rocksdb-common.sh
+source ./build-rocksdb-common.sh
+build_common::require_mingw_bash
 
 # Nice error trace
 trap 'echo "Build failed at line $LINENO" >&2' ERR

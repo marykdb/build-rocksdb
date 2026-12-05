@@ -8,7 +8,8 @@ See the [build and release workflow](../.github/workflows/build-rocksdb.yml).
 ## Build a bundle
 
 List the available MinGW configurations and hosts with `./build.sh --list`.
-With a compatible toolchain installed, build the target through the main script.
+Use Bash 4.4 or newer for MinGW builds and archive checks. On macOS, put a
+current Bash on `PATH` before running the build with a compatible toolchain.
 
 ```bash
 ./build.sh mingwX64

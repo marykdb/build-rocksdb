@@ -29,17 +29,23 @@ _android_latest_directory() {
   echo "$latest"
 }
 
+_android_ndk_revision() {
+  local properties="$1/source.properties"
+  if [[ -f "$properties" ]]; then
+    awk -F= '/^[[:space:]]*Pkg\.Revision[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$properties"
+  fi
+}
+
 _android_find_ndk_root() {
+  local revision="${ANDROID_NDK_REVISION:-}"
   local candidate
 
-  if [[ -n "${ANDROID_NDK_ROOT:-}" && -d "${ANDROID_NDK_ROOT}" ]]; then
-    printf '%s\n' "${ANDROID_NDK_ROOT}"
-    return 0
-  fi
-  if [[ -n "${ANDROID_NDK_HOME:-}" && -d "${ANDROID_NDK_HOME}" ]]; then
-    printf '%s\n' "${ANDROID_NDK_HOME}"
-    return 0
-  fi
+  for candidate in "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK_HOME:-}"; do
+    if [[ -d "$candidate" && ( -z "$revision" || "$(_android_ndk_revision "$candidate")" == "$revision" ) ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
 
   local -a sdk_roots=()
   if [[ -n "${ANDROID_HOME:-}" ]]; then
@@ -48,10 +54,18 @@ _android_find_ndk_root() {
   if [[ -n "${ANDROID_SDK_ROOT:-}" ]]; then
     sdk_roots+=("${ANDROID_SDK_ROOT}")
   fi
-  sdk_roots+=("${HOME}/Android/Sdk")
+  sdk_roots+=("${HOME}/Android/Sdk" "${HOME}/Library/Android/sdk")
 
   local root
   for root in "${sdk_roots[@]}"; do
+    if [[ -n "$revision" ]]; then
+      candidate="${root}/ndk/${revision}"
+      if [[ "$(_android_ndk_revision "$candidate")" == "$revision" ]]; then
+        printf '%s\n' "$candidate"
+        return 0
+      fi
+      continue
+    fi
     if [[ -d "${root}/ndk-bundle" ]]; then
       printf '%s\n' "${root}/ndk-bundle"
       return 0
@@ -122,15 +136,7 @@ _android_download_ndk() {
   fi
 
   if [[ ! -d "$ndk_dir" ]]; then
-    local extracted
-    extracted=$(_android_latest_directory "$base_dir" "android-ndk-*")
-    if [[ -n "$extracted" ]]; then
-      ndk_dir="$extracted"
-    fi
-  fi
-
-  if [[ ! -d "$ndk_dir" ]]; then
-    _android_ndk_log "Unable to locate Android NDK directory after extraction"
+    _android_ndk_log "Expected Android NDK ${version} in ${ndk_dir} after extraction"
     return 1
   fi
 
@@ -140,17 +146,17 @@ _android_download_ndk() {
 
 android_resolve_ndk_root() {
   local ndk_root
-  if ndk_root=$(_android_find_ndk_root); then
-    printf '%s\n' "$ndk_root"
-    return 0
+  if [[ -n "${ANDROID_NDK_REVISION:-}" ]]; then
+    if ! ndk_root=$(_android_find_ndk_root); then
+      _android_ndk_log "Android NDK ${ANDROID_NDK_REVISION} is required. Install it with sdkmanager \"ndk;${ANDROID_NDK_REVISION}\"."
+      return 1
+    fi
+  elif [[ -n "${ANDROID_NDK_VERSION:-}" ]]; then
+    ndk_root=$(_android_download_ndk) || return 1
+  else
+    ndk_root=$(_android_find_ndk_root) || ndk_root=$(_android_download_ndk) || return 1
   fi
-
-  if ndk_root=$(_android_download_ndk); then
-    printf '%s\n' "$ndk_root"
-    return 0
-  fi
-
-  return 1
+  printf '%s\n' "$ndk_root"
 }
 
 _android_host_tags() {
@@ -189,9 +195,12 @@ setup_android_ndk_toolchain() {
 
   local ndk_root
   if ! ndk_root=$(android_resolve_ndk_root); then
-    _android_ndk_log "Unable to locate the Android NDK (automatic download failed). Set ANDROID_NDK_ROOT or ANDROID_NDK_HOME."
+    _android_ndk_log "Unable to resolve the Android NDK. Check the requested version and the installed SDK paths."
     return 1
   fi
+  local ndk_revision
+  ndk_revision="$(_android_ndk_revision "$ndk_root")"
+  _android_ndk_log "Using Android NDK ${ndk_revision:-unknown revision} at ${ndk_root}"
 
   local host_tags
   if ! host_tags=$(_android_host_tags); then
