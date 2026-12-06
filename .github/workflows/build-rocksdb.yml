@@ -465,6 +465,7 @@ jobs:
 
   publish-release:
     name: Publish Release
+    if: ${{ github.ref == 'refs/heads/main' }}
     permissions:
       contents: write
     needs:
