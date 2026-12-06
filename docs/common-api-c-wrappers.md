@@ -5,6 +5,12 @@ where the Kotlin bindings need engine operations, metadata or ownership
 behavior beyond the upstream C interface. The C header in the bundle documents
 the available functions and how to release their results.
 
+Rebuild C callers and regenerate Kotlin/Native interop from the header shipped
+with the bundle when upgrading. Existing bindings may rely on earlier function
+signatures or ownership rules. Separate extensions preserve error reporting for
+write batches and compaction, support binary column-family names during import,
+and expose borrowed table-filter handles.
+
 ## Behavior at the C boundary
 
 - **Ranges and statistics.** Operations take binary bounds with explicit
@@ -39,6 +45,10 @@ specification. The generator README covers toolchain setup, regeneration and
 how to check that generated files are up to date. Regenerate the public header
 and implementation together. Add C regression coverage for behavior that
 callers depend on, such as error handling, binary data and resource lifetimes.
+Check the current upstream header and previous fork baseline when changing the
+public API. The compatibility check covers function signatures, typedefs,
+struct fields and enum values. It accepts intentional migrations that exactly
+match upstream. Record upstream removals and their reasons in the allowlist.
 
 JVM RocksJava and Android JNI go through separate bindings. When exposing a
 capability in common Kotlin, check its behavior and availability in each

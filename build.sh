@@ -195,6 +195,12 @@ register_config \
   artifact "rocksdb-mingw-arm64.zip" \
   cmake_flags "-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=ARM64" \
 
+macos_min_version="$(build_common::apple_deployment_target macos)"
+ios_min_version="$(build_common::apple_deployment_target ios)"
+tvos_min_version="$(build_common::apple_deployment_target tvos)"
+watchos_min_version="$(build_common::apple_deployment_target watchos arm64_32)"
+watchos_device_min_version="$(build_common::apple_deployment_target watchos arm64)"
+
 register_config \
   macosX64 \
   host MAC \
@@ -203,8 +209,8 @@ register_config \
   build_args "--platform=macos --arch=x86_64" \
   artifact "rocksdb-macos-x86_64.zip" \
   apple_arch x86_64 \
-  apple_target "x86_64-apple-macos11.0" \
-  cmake_flags "-DPLATFORM=OS64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0" \
+  apple_target "x86_64-apple-macos${macos_min_version}" \
+  cmake_flags "-DPLATFORM=OS64 -DCMAKE_OSX_DEPLOYMENT_TARGET=${macos_min_version}" \
 
 register_config \
   macosArm64 \
@@ -214,8 +220,8 @@ register_config \
   build_args "--platform=macos --arch=arm64" \
   artifact "rocksdb-macos-arm64.zip" \
   apple_arch arm64 \
-  apple_target "arm64-apple-macos11.0" \
-  cmake_flags "-DPLATFORM=MAC -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0" \
+  apple_target "arm64-apple-macos${macos_min_version}" \
+  cmake_flags "-DPLATFORM=MAC -DCMAKE_OSX_DEPLOYMENT_TARGET=${macos_min_version}" \
 
 register_config \
   iosArm64 \
@@ -225,9 +231,9 @@ register_config \
   build_args "--platform=ios --arch=arm64" \
   artifact "rocksdb-ios-arm64.zip" \
   apple_arch arm64 \
-  apple_target "arm64-apple-ios13.0" \
+  apple_target "arm64-apple-ios${ios_min_version}" \
   apple_sdk iphoneos \
-  cmake_flags "-DPLATFORM=OS64" \
+  cmake_flags "-DPLATFORM=OS64 -DDEPLOYMENT_TARGET=${ios_min_version}" \
 
 register_config \
   iosSimulatorArm64 \
@@ -237,9 +243,9 @@ register_config \
   build_args "--platform=ios --simulator --arch=arm64" \
   artifact "rocksdb-ios-simulator-arm64.zip" \
   apple_arch arm64 \
-  apple_target "arm64-apple-ios13.0-simulator" \
+  apple_target "arm64-apple-ios${ios_min_version}-simulator" \
   apple_sdk iphonesimulator \
-  cmake_flags "-DPLATFORM=SIMULATORARM64" \
+  cmake_flags "-DPLATFORM=SIMULATORARM64 -DDEPLOYMENT_TARGET=${ios_min_version}" \
 
 register_config \
   watchosArm64 \
@@ -249,9 +255,9 @@ register_config \
   build_args "--platform=watchos --arch=arm64_32" \
   artifact "rocksdb-watchos-arm64.zip" \
   apple_arch arm64_32 \
-  apple_target "arm64_32-apple-watchos7.0" \
+  apple_target "arm64_32-apple-watchos${watchos_min_version}" \
   apple_sdk watchos \
-  cmake_flags "-DPLATFORM=WATCHOS -DARCHS=arm64_32 -DDEPLOYMENT_TARGET=7.0" \
+  cmake_flags "-DPLATFORM=WATCHOS -DARCHS=arm64_32 -DDEPLOYMENT_TARGET=${watchos_min_version}" \
 
 register_config \
   watchosDeviceArm64 \
@@ -261,9 +267,9 @@ register_config \
   build_args "--platform=watchos --arch=arm64" \
   artifact "rocksdb-watchos-device-arm64.zip" \
   apple_arch arm64 \
-  apple_target "arm64-apple-watchos7.0" \
+  apple_target "arm64-apple-watchos${watchos_device_min_version}" \
   apple_sdk watchos \
-  cmake_flags "-DPLATFORM=WATCHOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=7.0" \
+  cmake_flags "-DPLATFORM=WATCHOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=${watchos_device_min_version}" \
 
 register_config \
   watchosSimulatorArm64 \
@@ -273,9 +279,9 @@ register_config \
   build_args "--platform=watchos --simulator --arch=arm64" \
   artifact "rocksdb-watchos-simulator-arm64.zip" \
   apple_arch arm64 \
-  apple_target "arm64-apple-watchos7.0-simulator" \
+  apple_target "arm64-apple-watchos${watchos_min_version}-simulator" \
   apple_sdk watchsimulator \
-  cmake_flags "-DPLATFORM=SIMULATORARM64_WATCHOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=7.0" \
+  cmake_flags "-DPLATFORM=SIMULATORARM64_WATCHOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=${watchos_min_version}" \
 
 register_config \
   tvosArm64 \
@@ -285,9 +291,9 @@ register_config \
   build_args "--platform=tvos --arch=arm64" \
   artifact "rocksdb-tvos-arm64.zip" \
   apple_arch arm64 \
-  apple_target "arm64-apple-tvos13.0" \
+  apple_target "arm64-apple-tvos${tvos_min_version}" \
   apple_sdk appletvos \
-  cmake_flags "-DPLATFORM=TVOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=13.0" \
+  cmake_flags "-DPLATFORM=TVOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=${tvos_min_version}" \
 
 register_config \
   tvosSimulatorArm64 \
@@ -297,9 +303,9 @@ register_config \
   build_args "--platform=tvos --simulator --arch=arm64" \
   artifact "rocksdb-tvos-simulator-arm64.zip" \
   apple_arch arm64 \
-  apple_target "arm64-apple-tvos13.0-simulator" \
+  apple_target "arm64-apple-tvos${tvos_min_version}-simulator" \
   apple_sdk appletvsimulator \
-  cmake_flags "-DPLATFORM=SIMULATORARM64_TVOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=13.0" \
+  cmake_flags "-DPLATFORM=SIMULATORARM64_TVOS -DARCHS=arm64 -DDEPLOYMENT_TARGET=${tvos_min_version}" \
 
 register_config \
   androidNativeArm32 \

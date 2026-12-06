@@ -38,7 +38,10 @@ fi
 echo "Building RocksDB for: $PLATFORM, Arch: $ARCH, Simulator?: $SIMULATOR"
 
 SDK_NAME=""
-MIN_VERSION=""
+MIN_VERSION="$(build_common::apple_deployment_target "$PLATFORM" "$ARCH" "$SIMULATOR")" || {
+  echo "Unsupported platform: $PLATFORM" >&2
+  exit 1
+}
 MIN_FLAG=""
 TARGET_TRIPLE=""
 CMAKE_SYSTEM_NAME="Darwin"
@@ -46,7 +49,6 @@ CMAKE_SYSTEM_NAME="Darwin"
 case "$PLATFORM" in
   ios)
     SDK_NAME=$([[ "$SIMULATOR" == true ]] && echo "iphonesimulator" || echo "iphoneos")
-    MIN_VERSION="13.0"
     if [[ "$SIMULATOR" == true ]]; then
       MIN_FLAG="-mios-simulator-version-min=${MIN_VERSION}"
       TARGET_TRIPLE="-target ${ARCH}-apple-ios${MIN_VERSION}-simulator"
@@ -58,14 +60,12 @@ case "$PLATFORM" in
     ;;
   macos)
     SDK_NAME="macosx"
-    MIN_VERSION="11.0"
     MIN_FLAG="-mmacosx-version-min=${MIN_VERSION}"
     TARGET_TRIPLE="-arch ${ARCH}"
     CMAKE_SYSTEM_NAME="Darwin"
     ;;
   watchos)
     SDK_NAME=$([[ "$SIMULATOR" == true ]] && echo "watchsimulator" || echo "watchos")
-    MIN_VERSION="7.0"
     if [[ "$SIMULATOR" == true ]]; then
       MIN_FLAG="-mwatchos-simulator-version-min=${MIN_VERSION}"
       TARGET_TRIPLE="-target ${ARCH}-apple-watchos${MIN_VERSION}-simulator"
@@ -77,7 +77,6 @@ case "$PLATFORM" in
     ;;
   tvos)
     SDK_NAME=$([[ "$SIMULATOR" == true ]] && echo "appletvsimulator" || echo "appletvos")
-    MIN_VERSION="13.0"
     if [[ "$SIMULATOR" == true ]]; then
       MIN_FLAG="-mtvos-simulator-version-min=${MIN_VERSION}"
       TARGET_TRIPLE="-target ${ARCH}-apple-tvos${MIN_VERSION}-simulator"
@@ -86,10 +85,6 @@ case "$PLATFORM" in
       TARGET_TRIPLE="-arch ${ARCH}"
     fi
     CMAKE_SYSTEM_NAME="tvOS"
-    ;;
-  *)
-    echo "Unsupported platform: $PLATFORM" >&2
-    exit 1
     ;;
 esac
 

@@ -81,6 +81,41 @@ _android_find_ndk_root() {
   return 1
 }
 
+# CI runners can ship the pinned NDK without exposing sdkmanager on PATH.
+android_ensure_pinned_ndk() {
+  local revision="${ANDROID_NDK_REVISION:?Set ANDROID_NDK_REVISION to install a pinned NDK}"
+  if _android_find_ndk_root; then
+    return 0
+  fi
+
+  local sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+  if [[ -z "$sdk_root" ]]; then
+    _android_ndk_log "Set ANDROID_HOME or ANDROID_SDK_ROOT to install Android NDK ${revision}."
+    return 1
+  fi
+
+  local sdkmanager="${sdk_root}/cmdline-tools/latest/bin/sdkmanager"
+  if [[ ! -x "$sdkmanager" ]]; then
+    sdkmanager=$(command -v sdkmanager) || sdkmanager=""
+  fi
+  if [[ -z "$sdkmanager" ]]; then
+    local candidate
+    for candidate in "${sdk_root}"/cmdline-tools/*/bin/sdkmanager; do
+      if [[ -x "$candidate" ]]; then
+        sdkmanager="$candidate"
+        break
+      fi
+    done
+  fi
+  if [[ -z "$sdkmanager" ]]; then
+    _android_ndk_log "Install Android SDK command-line tools in ${sdk_root}/cmdline-tools or add sdkmanager to PATH."
+    return 1
+  fi
+
+  "$sdkmanager" "--sdk_root=${sdk_root}" --install "ndk;${revision}" || return 1
+  android_resolve_ndk_root
+}
+
 _android_download_ndk() {
   local version="${ANDROID_NDK_VERSION:-r26d}"
   local uname_s

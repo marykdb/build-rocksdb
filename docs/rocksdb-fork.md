@@ -31,9 +31,9 @@ wrapper. See the [C wrapper guide](common-api-c-wrappers.md).
 Verification follows the path from the engine source to the application.
 
 1. **C API.** The release workflow checks declaration and implementation
-   coverage, compares public signatures against its configured Maryk baseline,
-   and runs the assertion-enabled C suite. The workflow records the baseline and
-   the commands.
+   coverage, compares the public C API with upstream and previous fork baselines,
+   and runs the C suite with status assertions. The workflow records the
+   reference revisions and commands.
 2. **Native bundle.** Check the ZIP and its checksum for the intended target.
    The [codec smoke test](../scripts/verify-packaged-codecs.sh) links against
    the packaged libraries and checks that compressed data survives reopen.
@@ -49,3 +49,12 @@ Use the [build and release workflow](../.github/workflows/build-rocksdb.yml) for
 the published target matrix and the checks required by each release job.
 To reproduce the Android toolchain selection locally, install the workflow's NDK
 revision with SDK Manager and set `ANDROID_NDK_REVISION` to that revision.
+
+Android can deny hard links even within an app's private storage. With the
+upstream filesystem behavior, this can cause checkpoint creation and
+column-family export to fail with a permission error. External SST ingestion
+can copy the files when the caller leaves move and link modes disabled.
+
+In upstream RocksDB 11.14.0, a `SingleDelete` submitted through a write batch
+to `TransactionDB` can succeed while another transaction holds the key lock.
+The direct `TransactionDB` operation takes the lock.

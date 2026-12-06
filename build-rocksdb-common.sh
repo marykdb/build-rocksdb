@@ -921,7 +921,10 @@ build_common::check_existing_artifacts() {
   local build_dir="$1"
   local marker="${build_dir}/.rocksdb-build-input"
   local current
-  current="$(build_common::build_input_fingerprint "$build_dir")"
+  if ! current="$(build_common::build_input_fingerprint "$build_dir")"; then
+    echo "Unable to fingerprint build inputs for ${build_dir}; rebuilding." >&2
+    return 1
+  fi
   if [[ -f "${build_dir}/librocksdb.a" && -f "$marker" && "$(<"$marker")" == "$current" ]]; then
     echo "** BUILD SKIPPED: ${build_dir}/librocksdb.a already exists **"
     return 0
@@ -933,26 +936,29 @@ build_common::check_existing_artifacts() {
   return 1
 }
 
-build_common::build_input_fingerprint() {
+build_common::build_input_fingerprint() (
+  set -o pipefail
   local build_dir="$1"
   local codec_marker
   {
-    git -C "$BUILD_COMMON_DIR" rev-parse HEAD 2>/dev/null || true
-    git -C "$BUILD_COMMON_DIR" diff --binary -- . ':!build/**' 2>/dev/null || true
-    git -C "$BUILD_COMMON_DIR" diff --cached --binary -- . ':!build/**' 2>/dev/null || true
-    build_common::hash_untracked_build_inputs "$BUILD_COMMON_DIR" . ':!build/**'
-    git -C "$BUILD_COMMON_DIR/rocksdb" rev-parse HEAD 2>/dev/null || true
-    git -C "$BUILD_COMMON_DIR/rocksdb" diff --binary 2>/dev/null || true
-    git -C "$BUILD_COMMON_DIR/rocksdb" diff --cached --binary 2>/dev/null || true
-    build_common::hash_untracked_build_inputs "$BUILD_COMMON_DIR/rocksdb"
+    # An unreadable Git object must invalidate the cache instead of producing
+    # the same fingerprint for unrelated source trees.
+    git -C "$BUILD_COMMON_DIR" rev-parse --verify HEAD 2>/dev/null || exit 1
+    git -C "$BUILD_COMMON_DIR" diff --binary -- . ':!build/**' 2>/dev/null || exit 1
+    git -C "$BUILD_COMMON_DIR" diff --cached --binary -- . ':!build/**' 2>/dev/null || exit 1
+    build_common::hash_untracked_build_inputs "$BUILD_COMMON_DIR" . ':!build/**' || exit 1
+    git -C "$BUILD_COMMON_DIR/rocksdb" rev-parse --verify HEAD 2>/dev/null || exit 1
+    git -C "$BUILD_COMMON_DIR/rocksdb" diff --binary 2>/dev/null || exit 1
+    git -C "$BUILD_COMMON_DIR/rocksdb" diff --cached --binary 2>/dev/null || exit 1
+    build_common::hash_untracked_build_inputs "$BUILD_COMMON_DIR/rocksdb" || exit 1
     printf '%s\n' "CC=${CC:-}" "CXX=${CXX:-}" "CFLAGS=${CFLAGS:-}" "CXXFLAGS=${CXXFLAGS:-}" "LDFLAGS=${LDFLAGS:-}"
     for codec_marker in "${build_dir}"/.lib*.source; do
       if [[ -f "$codec_marker" ]]; then
-        shasum -a 256 -- "$codec_marker"
+        shasum -a 256 -- "$codec_marker" || exit 1
       fi
     done
   } | shasum -a 256 | awk '{print $1}'
-}
+)
 
 build_common::hash_untracked_build_inputs() {
   local repository="$1"
@@ -963,14 +969,30 @@ build_common::hash_untracked_build_inputs() {
       case "$path" in
         *.c|*.cc|*.cpp|*.cxx|*.h|*.hpp|CMakeLists.txt|*.cmake|Makefile|*.mk|*.sh)
           printf 'untracked:%s\0' "$path"
-          shasum -a 256 -- "$repository/$path"
+          shasum -a 256 -- "$repository/$path" || exit 1
           ;;
       esac
     done
 }
 
 build_common::write_build_input_marker() {
-  printf '%s\n' "$(build_common::build_input_fingerprint "$1")" > "$1/.rocksdb-build-input"
+  local marker="$1/.rocksdb-build-input"
+  local fingerprint
+  if fingerprint="$(build_common::build_input_fingerprint "$1")"; then
+    printf '%s\n' "$fingerprint" > "$marker"
+  else
+    rm -f "$marker"
+  fi
+}
+
+build_common::apple_deployment_target() {
+  case "$1:${2:-}:${3:-false}" in
+    macos:*) printf '%s\n' 11.0 ;;
+    ios:*|tvos:*) printf '%s\n' 15.0 ;;
+    watchos:arm64:false) printf '%s\n' 9.0 ;;
+    watchos:*) printf '%s\n' 8.0 ;;
+    *) return 1 ;;
+  esac
 }
 
 build_common::default_parallel_jobs() {
@@ -1096,6 +1118,7 @@ build_common::cmake_configure() {
 
 build_common::run_cmake_build() {
   local build_dir="$1"
+  rm -f "$build_dir/.rocksdb-build-input"
   local parallel_jobs="$2"
   local target="${3:-rocksdb}"
   (( $# >= 3 )) && shift 3

@@ -118,46 +118,46 @@ if [[ "$CONFIG_ARCH" == "android_arm32" || "$CONFIG_ARCH" == "android_x86" ]]; t
   EXTRA_FLAGS+=" -Wno-shorten-64-to-32"
 fi
 
-CC_BIN="$CC"
-CXX_BIN="$CXX"
-AR_BIN="$AR"
-RANLIB_BIN="$RANLIB"
-STRIP_BIN="$STRIP"
-
-if [[ "$CONFIG_ARCH" == "android_arm32" || "$CONFIG_ARCH" == "android_x86" ]]; then
-  WRAPPER_DIR="${BUILD_DIR}/toolchain-wrappers"
-  mkdir -p "$WRAPPER_DIR"
-  build_common::create_flag_filter_wrapper \
-    "${WRAPPER_DIR}/cc" \
-    "$CC_BIN" \
-    -Wshorten-64-to-32 \
-    -Werror=shorten-64-to-32
-  build_common::create_flag_filter_wrapper \
-    "${WRAPPER_DIR}/cxx" \
-    "$CXX_BIN" \
-    -Wshorten-64-to-32 \
-    -Werror=shorten-64-to-32
-  CC_BIN="${WRAPPER_DIR}/cc"
-  CXX_BIN="${WRAPPER_DIR}/cxx"
-fi
-
 NUM_CORES="$(build_common::default_parallel_jobs)"
-
-cmake_args=(
-  -DCMAKE_C_COMPILER="${CC_BIN}"
-  -DCMAKE_CXX_COMPILER="${CXX_BIN}"
-  -DCMAKE_AR="${AR_BIN}"
-  -DCMAKE_RANLIB="${RANLIB_BIN}"
-  -DCMAKE_STRIP="${STRIP_BIN}"
-  -DCMAKE_ANDROID_STL_TYPE=c++_static
-)
-
-if [[ -n "${ANDROID_TOOLCHAIN_CMAKE_TOOLCHAIN_FILE:-}" ]]; then
-  cmake_args+=(-DCMAKE_TOOLCHAIN_FILE="${ANDROID_TOOLCHAIN_CMAKE_TOOLCHAIN_FILE}")
+toolchain_file="${ANDROID_TOOLCHAIN_CMAKE_TOOLCHAIN_FILE:-}"
+cache_file="$BUILD_DIR/CMakeCache.txt"
+if [[ -f "$cache_file" ]]; then
+  cached_toolchain="$(sed -n 's/^CMAKE_TOOLCHAIN_FILE:[^=]*=//p' "$cache_file")"
+  if [[ -n "$toolchain_file" && ! "$cached_toolchain" -ef "$toolchain_file" ]] ||
+     [[ -z "$toolchain_file" && -n "$cached_toolchain" ]]; then
+    # CMake cannot switch toolchains in an existing cache. Keep codec archives.
+    rm -f "$cache_file"
+    rm -rf "$BUILD_DIR/CMakeFiles"
+  fi
 fi
 
-if [[ -n "${ANDROID_TOOLCHAIN_TRIPLE:-}" ]]; then
-  cmake_args+=(-DCMAKE_C_COMPILER_TARGET="${ANDROID_TOOLCHAIN_TRIPLE}" -DCMAKE_CXX_COMPILER_TARGET="${ANDROID_TOOLCHAIN_TRIPLE}")
+cmake_args=(-DCMAKE_ANDROID_STL_TYPE=c++_static)
+if [[ -n "$toolchain_file" ]]; then
+  # The NDK configures the compilers itself. Overriding its selection makes
+  # CMake invalidate a working Android cache on the next configure.
+  cmake_args+=(-DCMAKE_TOOLCHAIN_FILE="$toolchain_file" -DANDROID_STL=c++_static)
+else
+  CC_BIN="$CC"
+  CXX_BIN="$CXX"
+  if [[ "$CONFIG_ARCH" == "android_arm32" || "$CONFIG_ARCH" == "android_x86" ]]; then
+    WRAPPER_DIR="${BUILD_DIR}/toolchain-wrappers"
+    mkdir -p "$WRAPPER_DIR"
+    build_common::create_flag_filter_wrapper \
+      "${WRAPPER_DIR}/cc" "$CC_BIN" -Wshorten-64-to-32 -Werror=shorten-64-to-32
+    build_common::create_flag_filter_wrapper \
+      "${WRAPPER_DIR}/cxx" "$CXX_BIN" -Wshorten-64-to-32 -Werror=shorten-64-to-32
+    CC_BIN="${WRAPPER_DIR}/cc"
+    CXX_BIN="${WRAPPER_DIR}/cxx"
+  fi
+  cmake_args+=(
+    -DCMAKE_C_COMPILER="$CC_BIN"
+    -DCMAKE_CXX_COMPILER="$CXX_BIN"
+    -DCMAKE_C_COMPILER_TARGET="$ANDROID_TOOLCHAIN_TRIPLE"
+    -DCMAKE_CXX_COMPILER_TARGET="$ANDROID_TOOLCHAIN_TRIPLE"
+    -DCMAKE_AR="$AR"
+    -DCMAKE_RANLIB="$RANLIB"
+    -DCMAKE_STRIP="$STRIP"
+  )
 fi
 
 if [[ -n "${ANDROID_TOOLCHAIN_CMAKE_FLAGS:-}" ]]; then

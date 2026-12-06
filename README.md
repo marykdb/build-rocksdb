@@ -11,6 +11,9 @@ Choose the archive for your target OS, architecture and ABI. For Apple
 platforms, use the archive for the device or simulator you are linking for.
 The watchOS `watchosArm64` configuration uses the `arm64_32` ABI.
 The `watchosDeviceArm64` configuration uses `arm64`.
+From RocksDB 11.14, the iOS and tvOS bundles target version 15 or later.
+The watchOS minimum is version 8 for `arm64_32` and the simulator, and version 9
+for `watchosDeviceArm64`.
 File names, available targets and SHA-256 digests are listed with each release.
 See the [published bundles](https://github.com/marykdb/build-rocksdb/releases).
 

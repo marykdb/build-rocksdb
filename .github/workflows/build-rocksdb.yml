@@ -31,14 +31,16 @@ jobs:
         run: |
           python3 rocksdb/tools/c_api_gen/check_api_completeness.py
           git -C rocksdb fetch --no-tags --no-recurse-submodules origin a0a9a3e637ada76e3ada6deba79f6fbc56956f08 a6c7934aba55b21283e0ec11663eb19102e7d563
-          python3 rocksdb/tools/c_api_gen/check_api_compatibility.py --ref a0a9a3e637ada76e3ada6deba79f6fbc56956f08
-          python3 rocksdb/tools/c_api_gen/check_api_compatibility.py --ref a6c7934aba55b21283e0ec11663eb19102e7d563
-      - name: Build C API tests with assertions enabled
+          upstream=3f56cbf410d680da46af16e6f19ab10da52be2f5
+          python3 rocksdb/tools/c_api_gen/check_api_compatibility.py --ref "$upstream"
+          python3 rocksdb/tools/c_api_gen/check_api_compatibility.py --ref a0a9a3e637ada76e3ada6deba79f6fbc56956f08 --align-with "$upstream"
+          python3 rocksdb/tools/c_api_gen/check_api_compatibility.py --ref a6c7934aba55b21283e0ec11663eb19102e7d563 --align-with "$upstream"
+      - name: Build C API tests with status assertions enabled
         run: |
           cmake -S rocksdb -B build/c-api-tests \
             -DCMAKE_BUILD_TYPE=Debug -DWITH_TESTS=ON -DWITH_GFLAGS=OFF \
             -DWITH_BENCHMARK_TOOLS=OFF -DWITH_TOOLS=OFF -DWITH_CORE_TOOLS=OFF \
-            -DROCKSDB_BUILD_SHARED=OFF -DPORTABLE=ON
+            -DROCKSDB_BUILD_SHARED=OFF -DPORTABLE=ON -DASSERT_STATUS_CHECKED=ON
           cmake --build build/c-api-tests --target c_test --parallel 2
       - name: Run C API tests
         run: ctest --test-dir build/c-api-tests -R '^c_test$' --timeout 60 --output-on-failure
@@ -108,7 +110,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build pkg-config autoconf automake libtool curl unzip zip
-          sdkmanager --install "ndk;${ANDROID_NDK_REVISION}"
+      - name: Ensure pinned Android NDK
+        run: |
+          source scripts/android-ndk.sh
+          android_ensure_pinned_ndk
       - name: Build Android ARM32 package
         run: ./build.sh androidNativeArm32
       - uses: actions/upload-artifact@v7
@@ -130,7 +135,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build pkg-config autoconf automake libtool curl unzip zip
-          sdkmanager --install "ndk;${ANDROID_NDK_REVISION}"
+      - name: Ensure pinned Android NDK
+        run: |
+          source scripts/android-ndk.sh
+          android_ensure_pinned_ndk
       - name: Build Android ARM64 package
         run: ./build.sh androidNativeArm64
       - uses: actions/upload-artifact@v7
@@ -152,7 +160,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build pkg-config autoconf automake libtool curl unzip zip
-          sdkmanager --install "ndk;${ANDROID_NDK_REVISION}"
+      - name: Ensure pinned Android NDK
+        run: |
+          source scripts/android-ndk.sh
+          android_ensure_pinned_ndk
       - name: Build Android x86 package
         run: ./build.sh androidNativeX86
       - uses: actions/upload-artifact@v7
@@ -174,7 +185,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build pkg-config autoconf automake libtool curl unzip zip
-          sdkmanager --install "ndk;${ANDROID_NDK_REVISION}"
+      - name: Ensure pinned Android NDK
+        run: |
+          source scripts/android-ndk.sh
+          android_ensure_pinned_ndk
       - name: Build Android x86_64 package
         run: ./build.sh androidNativeX64
       - uses: actions/upload-artifact@v7
