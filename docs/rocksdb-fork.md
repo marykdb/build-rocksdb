@@ -50,10 +50,11 @@ the published target matrix and the checks required by each release job.
 To reproduce the Android toolchain selection locally, install the workflow's NDK
 revision with SDK Manager and set `ANDROID_NDK_REVISION` to that revision.
 
-Android can deny hard links even within an app's private storage. With the
-upstream filesystem behavior, this can cause checkpoint creation and
-column-family export to fail with a permission error. External SST ingestion
-can copy the files when the caller leaves move and link modes disabled.
+Android can deny hard links even within an app's private storage. The fork's
+Android fallback lets RocksDB copy and sync the files when a hard link is
+denied. Checkpoint creation and column-family export use this fallback
+automatically. External SST ingestion uses it when the ingestion options allow
+falling back to a copy.
 
 In upstream RocksDB 11.14.0, a `SingleDelete` submitted through a write batch
 to `TransactionDB` can succeed while another transaction holds the key lock.
